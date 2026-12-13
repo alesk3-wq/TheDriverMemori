@@ -349,7 +349,7 @@ function resetState() {
   S = {
     x: START.x, z: START.z, h: START.h, vx: 0, vz: 0, yaw: 0, steer: 0,
     hbWas: false, hbDir: 1, t: 0, countT: 3, done: {}, nDone: 0,
-    spin: false, launch: null, ep: null, slalom: [{ n: 0, legs: 0 }, { n: 0, legs: 0 }], boxArmed: false, corners: new Set(),
+    spin: false, burnT: -1, launch: null, ep: null, slalom: [{ n: 0, legs: 0 }, { n: 0, legs: 0 }], boxArmed: false, corners: new Set(),
     camH: START.h, cam: null, slide: 0, toastT: 0,
   };
   cornerMarks.forEach(m => m.material.color.set(0xff7a1a));
@@ -496,9 +496,17 @@ function step(dt) {
     if (vF < -0.5) vF += 22 * thr * dt;
     else {
       vF += 16 * (1 - vF / 48) * thr * dt;
-      if (burn && vF < 16) { vF += 12 * (1 - vF / 16) * dt; S.spin = vF < 12; }   // arrancada forte
+      // fase de burnout (até 3 s): puxa forte no começo e vai perdendo até encostar no acelerador normal
+      if (burn && S.burnT < 0 && vF < 4) S.burnT = 0;
+      if (burn && S.burnT >= 0 && S.burnT < 3) {
+        S.burnT += dt;
+        const u = S.burnT / 3;
+        vF += (12 * (1 - u) ** 3 - 3 * u) * dt;
+        S.spin = true;
+      }
     }
   }
+  if (!burn) S.burnT = -1;
   if (k.down) vF -= (vF > 0.5 ? 24 : 9) * k.down * dt;
   if (!thr && !k.down) vF -= vF * 0.45 * dt + Math.sign(vF) * Math.min(Math.abs(vF), 1.2 * dt);
   vF = Math.max(vF, -16);
