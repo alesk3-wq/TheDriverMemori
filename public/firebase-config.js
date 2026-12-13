@@ -1,13 +1,10 @@
-// Cole aqui o firebaseConfig do seu app web (Console do Firebase > Configurações do projeto > Seus apps).
-// Enquanto for null, o ranking fica salvo só no navegador de quem joga.
-export const firebaseConfig = null;
-/* Exemplo:
+// Configuração pública do app web (vai junto com o site; não é senha).
 export const firebaseConfig = {
-  apiKey: "...",
-  authDomain: "seu-projeto.firebaseapp.com",
-  projectId: "seu-projeto",
-  storageBucket: "seu-projeto.appspot.com",
-  messagingSenderId: "...",
-  appId: "..."
+  apiKey: "AIzaSyBVQSmfpSRYTnY3JgYdcnvIimK-dPurxIA",
+  authDomain: "thedrivermemori.firebaseapp.com",
+  projectId: "thedrivermemori",
+  storageBucket: "thedrivermemori.firebasestorage.app",
+  messagingSenderId: "773970716529",
+  appId: "1:773970716529:web:c2a81c5412e20017f778d0",
+  measurementId: "G-LWCYRRDWSD"
 };
-*/
