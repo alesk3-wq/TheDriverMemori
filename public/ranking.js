@@ -41,16 +41,16 @@ export async function top(n = 10) {
   return best(localAll(), n);
 }
 
-export async function submit(name, time) {
+export async function submit(name, time, input = 'teclado') {
   await ready;
   time = Math.round(time * 100) / 100;
   if (db) {
     try {
-      await fs.addDoc(fs.collection(db, 'ranking'), { name, time, createdAt: fs.serverTimestamp() });
+      await fs.addDoc(fs.collection(db, 'ranking'), { name, time, input, createdAt: fs.serverTimestamp() });
       return;
     } catch (e) { console.warn(e); }
   }
   const all = localAll();
-  all.push({ name, time });
+  all.push({ name, time, input });
   try { localStorage.setItem(KEY, JSON.stringify(all.slice(-200))); } catch {}
 }

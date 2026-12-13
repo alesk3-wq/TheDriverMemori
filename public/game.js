@@ -12,7 +12,7 @@ const PARKED_X = [-40, -34, -28, -10, -4, 10, 16, 22];
 const LIMIT = 60;
 
 const TASKS = [
-  ['burnout', 'Burnout', 'W+S parado'],
+  ['burnout', 'Burnout', 'parado'],
   ['freio', 'Curva no freio de mão', ''],
   ['slalom', 'Slalom', '5 cones'],
   ['c180', 'Giro 180°', ''],
@@ -236,9 +236,10 @@ function audioStart() {
 
 // ---------- Entrada ----------
 const keys = {};
-const MAP = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'hb' };
+const MAP = { KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'hb', ShiftLeft: 'burn', ShiftRight: 'burn' };
 addEventListener('keydown', e => {
   if (document.activeElement?.tagName === 'INPUT') return;
+  if (remap) return;
   if (MAP[e.code]) { keys[MAP[e.code]] = true; e.preventDefault(); }
   if (e.code === 'KeyR' && mode !== 'menu') { e.preventDefault(); newRun(); }
   if (e.code === 'KeyM') { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.16; }
@@ -246,6 +247,89 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { if (MAP[e.code]) keys[MAP[e.code]] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+// Controle (Gamepad API). Padrão: ✕/A ou RT acelera, □/X ou LT freia/ré,
+// ○/B burnout, △/Y ou LB/RB freio de mão, analógico/direcional vira.
+const PAD_DEFAULT = { up: [0, 7], down: [2, 6], burn: [1], hb: [3, 4, 5] };
+const PAD_KEY = 'garagem60.pad.';
+const padMap = id => { try { return JSON.parse(localStorage.getItem(PAD_KEY + id)) || PAD_DEFAULT; } catch { return PAD_DEFAULT; } };
+const input = { up: 0, down: 0, steer: 0, hb: false, burn: false };
+let usedPad = false, usedKb = false, prevBtn = [], remap = null;
+
+function pollInput() {
+  let up = keys.up ? 1 : 0, down = keys.down ? 1 : 0, steer = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+  let hb = !!keys.hb, burn = !!keys.burn;
+  const kbAny = up || down || steer || hb || burn;
+  let padAny = false;
+  const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(g => g && g.connected) : [];
+  pads.forEach((gp, n) => {
+    const val = i => { const b = gp.buttons[i]; return b ? (b.pressed ? Math.max(b.value, 1 * (b.value < 0.1)) : (b.value > 0.15 ? b.value : 0)) : 0; };
+    const any = list => Math.max(0, ...list.map(val));
+    const prs = i => gp.buttons[i]?.pressed;
+    // tela de configuração: o primeiro botão apertado vira o comando atual
+    if (remap && n === 0) {
+      const i = gp.buttons.findIndex((b, j) => b.pressed && !prevBtn[j]);
+      prevBtn = gp.buttons.map(b => b.pressed);
+      if (i >= 0) remapPress(gp.id, i);
+      return;
+    }
+    const m = padMap(gp.id);
+    let ax = gp.axes[0] || 0;
+    ax = Math.abs(ax) < 0.18 ? 0 : Math.sign(ax) * (Math.abs(ax) - 0.18) / 0.82;
+    let dp = (prs(15) ? 1 : 0) - (prs(14) ? 1 : 0);
+    if (!dp && gp.mapping !== 'standard') for (const a of [6, 9]) {   // direcional de joystick genérico
+      const v = gp.axes[a];
+      if (a === 6 && Math.abs(v) > 0.5) dp = Math.sign(v);
+      if (a === 9 && v > -1.1 && v < 1.1 && Math.abs(v) > 0.05) { if (v > 0.3 && v < 0.8) dp = -1; else if (v > -0.5 && v < 0) dp = 1; }
+    }
+    const pUp = any(m.up), pDown = any(m.down), pSteer = dp || ax, pHb = any(m.hb) > 0, pBurn = any(m.burn) > 0;
+    if (pUp || pDown || pSteer || pHb || pBurn) padAny = true;
+    up = Math.max(up, pUp); down = Math.max(down, pDown);
+    if (!steer) steer = pSteer;
+    hb ||= pHb; burn ||= pBurn;
+    // Start: iniciar / tentar de novo / reiniciar · Select: menu
+    if (n === 0) {
+      const edge = i => prs(i) && !prevBtn[i];
+      if (edge(9)) {
+        if (mode === 'menu') $('form').requestSubmit();
+        else newRun();
+      } else if (edge(0) && mode === 'done') newRun();
+      if (edge(8) && mode !== 'menu') showMenu();
+      prevBtn = gp.buttons.map(b => b.pressed);
+    }
+  });
+  Object.assign(input, { up: Math.min(up, 1), down: Math.min(down, 1), steer: clamp(steer, -1, 1), hb, burn });
+  if (mode === 'run') { if (padAny) usedPad = true; if (kbAny) usedKb = true; }
+}
+
+// Configurar controle genérico: aperte o botão de cada comando
+const REMAP_STEPS = [['up', 'Acelerar'], ['down', 'Frear / ré'], ['burn', 'Burnout'], ['hb', 'Freio de mão']];
+function startRemap() {
+  const gp = [...(navigator.getGamepads?.() || [])].find(g => g && g.connected);
+  if (!gp) { $('padInfo').textContent = 'Conecte o controle e aperte qualquer botão.'; return; }
+  remap = { step: 0, map: {} };
+  prevBtn = gp.buttons.map(b => b.pressed);
+  showRemap();
+}
+function showRemap() {
+  $('padInfo').textContent = remap ? `Aperte o botão para: ${REMAP_STEPS[remap.step][1]}` : '';
+}
+function remapPress(id, i) {
+  const [k] = REMAP_STEPS[remap.step];
+  if (Object.values(remap.map).some(v => v[0] === i)) return; // botão já usado
+  remap.map[k] = [i];
+  if (++remap.step >= REMAP_STEPS.length) {
+    try { localStorage.setItem(PAD_KEY + id, JSON.stringify(remap.map)); } catch {}
+    remap = null; padStatus('Controle configurado ✓');
+  } else showRemap();
+}
+function padStatus(extra) {
+  const gp = [...(navigator.getGamepads?.() || [])].find(g => g && g.connected);
+  $('padInfo').textContent = extra || (gp ? '🎮 Controle conectado' : 'Sem controle conectado');
+  $('padCfg').hidden = !gp;
+}
+addEventListener('gamepadconnected', () => padStatus());
+addEventListener('gamepaddisconnected', () => { remap = null; padStatus(); });
 
 // ---------- Estado da corrida ----------
 let mode = 'menu';          // menu | count | run | done
@@ -257,7 +341,7 @@ function resetState() {
   S = {
     x: START.x, z: START.z, h: START.h, vx: 0, vz: 0, yaw: 0, steer: 0,
     hbWas: false, hbDir: 1, t: 0, countT: 3, done: {}, nDone: 0,
-    burn: 0, ep: null, slalom: { n: 0 }, boxArmed: false, corners: new Set(),
+    burn: 0, boost: 0, spin: false, ep: null, slalom: { n: 0 }, boxArmed: false, corners: new Set(),
     camH: START.h, cam: null, slide: 0, toastT: 0,
   };
   for (const c of CONES) c.wob = 0;
@@ -283,6 +367,7 @@ function complete(id) {
 
 function newRun() {
   resetState(); buildList();
+  usedPad = false; usedKb = false;
   mode = 'count';
   $('start').hidden = true; $('end').hidden = true; $('hudwrap').hidden = false;
   $('timer').classList.remove('warn'); $('timer').textContent = '0,00';
@@ -308,7 +393,7 @@ async function finish(ok) {
     $('endTime').textContent = fmt(t) + ' s';
     $('endTime').className = 'big';
     $('endMsg').textContent = 'Salvando no ranking…';
-    await submit(player, t);
+    await submit(player, t, usedPad ? 'controle' : 'teclado');
     const list = await renderRank('rank2', 'src2', t);
     const pos = list.findIndex(r => r.name.toLowerCase() === player.toLowerCase());
     $('endMsg').textContent = pos >= 0 ? `Você está em ${pos + 1}º lugar.` : 'Tempo registrado.';
@@ -333,6 +418,8 @@ async function renderRank(tableId, srcId, myTime) {
     if (myTime !== undefined && r.name.toLowerCase() === player.toLowerCase()) tr.className = 'me';
     tr.insertCell().textContent = (i + 1) + 'º';
     tr.insertCell().textContent = r.name;
+    const dev = tr.insertCell(); dev.className = 'dev';
+    if (r.input) { dev.textContent = r.input === 'controle' ? '🎮' : '⌨️'; dev.title = r.input; }
     tr.insertCell().textContent = fmt(r.time) + ' s';
   });
   $(srcId).textContent = isOnline() ? 'Ranking online' : 'Ranking local (só neste navegador)';
@@ -349,6 +436,8 @@ $('form').addEventListener('submit', e => {
 });
 $('again').onclick = () => newRun();
 $('menu').onclick = () => showMenu();
+$('padCfg').onclick = () => startRemap();
+padStatus();
 try { $('name').value = localStorage.getItem('garagem60.name') || ''; } catch {}
 ready.then(() => renderRank('rank', 'src'));
 
@@ -384,27 +473,34 @@ function collide() {
 
 function step(dt) {
   const live = mode === 'run';
-  const k = live ? keys : {};
+  const k = live ? input : { up: 0, down: 0, steer: 0 };
   const fx = Math.cos(S.h), fz = Math.sin(S.h), rx = -Math.sin(S.h), rz = Math.cos(S.h);
   let vF = S.vx * fx + S.vz * fz, vL = S.vx * rx + S.vz * rz;
-  const steerIn = (k.right ? 1 : 0) - (k.left ? 1 : 0);
+  const steerIn = k.steer;
   S.steer += (steerIn - S.steer) * Math.min(1, 10 * dt);
 
-  const burnout = k.up && k.down && Math.abs(vF) < 2.5;
-  if (burnout) {
+  // Burnout: parado, segura o botão = roda patina e solta fumaça; ao soltar, arranca forte.
+  // Andando, o botão dá mais tração bruta e solta a traseira.
+  const burnHold = k.burn && !k.down;
+  const parked = burnHold && (S.burn > 0 || Math.abs(vF) < 2.5);
+  S.spin = false;
+  if (parked) {
     vF *= Math.exp(-5 * dt);
-    S.burn += dt;
+    S.burn += dt; S.spin = true;
     if (S.burn > 0.9) complete('burnout');
   } else {
+    if (S.burn > 0.25 && !k.down) S.boost = 0.25 + Math.min(S.burn, 1.5) * 0.5;   // largada
     S.burn = 0;
-    if (k.up) vF += vF < -0.5 ? 22 * dt : 16 * (1 - vF / 48) * dt;
-    if (k.down) vF -= vF > 0.5 ? 24 * dt : 9 * dt;
-    if (!k.up && !k.down) vF -= vF * 0.45 * dt + Math.sign(vF) * Math.min(Math.abs(vF), 1.2 * dt);
+    if (S.boost > 0) { S.boost -= dt; if (k.down) S.boost = 0; else { vF += 20 * dt; S.spin = true; } }
+    if (burnHold) { vF += vF < -0.5 ? 26 * dt : 24 * (1 - vF / 40) * dt; S.spin = true; }
+    else if (k.up) vF += (vF < -0.5 ? 22 : 16 * (1 - vF / 48)) * k.up * dt;
+    if (k.down) vF -= (vF > 0.5 ? 24 : 9) * k.down * dt;
+    if (!k.up && !k.down && !burnHold && !(S.boost > 0)) vF -= vF * 0.45 * dt + Math.sign(vF) * Math.min(Math.abs(vF), 1.2 * dt);
   }
   vF = Math.max(vF, -16);
   if (k.hb) vF -= Math.sign(vF) * Math.min(Math.abs(vF), 6 * dt);
 
-  const grip = k.hb ? 1.2 : 7.5;
+  const grip = k.hb ? 1.2 : S.spin && !parked ? 2.4 : 7.5;
   vL *= Math.exp(-grip * dt);
 
   const speed = Math.hypot(S.vx, S.vz);
@@ -416,6 +512,8 @@ function step(dt) {
   } else {
     const sf = clamp(Math.abs(vF) / 7, 0, 1) * (1 - 0.35 * clamp(Math.abs(vF) / 45, 0, 1));
     target = S.steer * 2.3 * sf * dir;
+    if (parked) target = S.steer * 1.5;            // gira no próprio eixo com a traseira patinando
+    else if (S.spin) target *= 1.45;               // traseira sai mais
   }
   S.hbWas = !!k.hb;
   S.yaw += (target - S.yaw) * Math.min(1, (k.hb ? 5 : 8) * dt);
@@ -507,6 +605,7 @@ function frame(now) {
     if (S.countT <= 0) mode = 'run';
   } else if (S.countT > -0.7) { S.countT -= dt; if (S.countT <= -0.7) $('count').textContent = ''; }
 
+  pollInput();
   acc += dt;
   while (acc >= 1 / 120) { step(1 / 120); acc -= 1 / 120; }
 
@@ -528,7 +627,7 @@ function frame(now) {
 
   // fumaça
   const fx = Math.cos(S.h), fz = Math.sin(S.h), rx = -fz, rz = fx;
-  const burning = S.burn > 0;
+  const burning = S.spin;
   if ((burning || S.slide > 3.5) && Math.random() < 0.7) {
     for (const s of [-1, 1]) puff(S.x - fx * 1.5 + rx * s * 0.9, S.z - fz * 1.5 + rz * s * 0.9, burning ? 1 : 0.6);
   }
@@ -548,7 +647,7 @@ function frame(now) {
   // som
   if (ac && engGain) {
     const vF = S.vx * fx + S.vz * fz, gear = Math.abs(vF) % 12;
-    const f = burning ? 150 + Math.random() * 10 : 48 + gear * 7 + Math.abs(vF) * 1.6 + (keys.up && mode === 'run' ? 14 : 0);
+    const f = burning ? 150 + Math.random() * 10 : 48 + gear * 7 + Math.abs(vF) * 1.6 + (input.up && mode === 'run' ? 14 : 0);
     eng.frequency.setTargetAtTime(f, ac.currentTime, 0.05);
     scrGain.gain.setTargetAtTime(mode === 'run' ? clamp((burning ? 6 : S.slide - 2.5) / 6, 0, 0.6) : 0, ac.currentTime, 0.05);
     engGain.gain.setTargetAtTime(mode === 'menu' ? 0 : 0.5, ac.currentTime, 0.1);
@@ -574,4 +673,4 @@ function frame(now) {
   renderer.render(scene, camera);
 }
 requestAnimationFrame(frame);
-window.__g = { get S() { return S; }, get mode() { return mode; }, keys };
+window.__g = { get S() { return S; }, get mode() { return mode; }, keys, input };

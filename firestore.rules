@@ -4,7 +4,8 @@ service cloud.firestore {
     match /ranking/{id} {
       allow read: if true;
       // só cria registros com nome curto e tempo plausível; ninguém edita nem apaga
-      allow create: if request.resource.data.keys().hasOnly(['name', 'time', 'createdAt'])
+      allow create: if request.resource.data.keys().hasOnly(['name', 'time', 'input', 'createdAt'])
+        && (!('input' in request.resource.data) || request.resource.data.input in ['teclado', 'controle'])
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
         && request.resource.data.name.size() <= 16

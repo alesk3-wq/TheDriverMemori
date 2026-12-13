@@ -46,6 +46,8 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 td{padding:5px 4px;border-bottom:1px solid #2e2922}
 td:first-child{color:var(--dim);width:2.2em}
 td:last-child{text-align:right;color:var(--haz)}
+td.dev{width:1.8em;text-align:center}
+button.mini{font-size:14px;padding:6px 12px;min-height:0;margin:0 0 0 8px}
 tr.me td{background:#3a2a10}
 .src{font-size:13px;color:var(--dim);margin-top:8px}
 .big{font-size:64px;font-weight:700;line-height:1;margin:6px 0 12px}
@@ -63,7 +65,7 @@ tr.me td{background:#3a2a10}
   <canvas class="hud" id="mini" width="200" height="124"></canvas>
   <div class="hud" id="toast"></div>
   <div class="hud" id="count"></div>
-  <div class="hud" id="hint"><kbd>R</kbd> reiniciar · <kbd>M</kbd> som · <kbd>Esc</kbd> menu</div>
+  <div class="hud" id="hint"><kbd>R</kbd>/Start reiniciar · <kbd>M</kbd> som · <kbd>Esc</kbd> menu</div>
 </div>
 
 <div class="ov" id="start">
@@ -81,8 +83,17 @@ tr.me td{background:#3a2a10}
         <kbd>S / ↓</kbd><span>Frear / ré</span>
         <kbd>A D / ← →</kbd><span>Direção</span>
         <kbd>Espaço</kbd><span>Freio de mão</span>
-        <kbd>W + S</kbd><span>Burnout (parado)</span>
+        <kbd>Shift</kbd><span>Burnout: segure parado e solte pra arrancar</span>
       </div>
+      <div class="keys">
+        <kbd>✕ / A · RT</kbd><span>Acelerar</span>
+        <kbd>□ / X · LT</kbd><span>Frear / ré</span>
+        <kbd>○ / B</kbd><span>Burnout</span>
+        <kbd>△ / Y · LB RB</kbd><span>Freio de mão</span>
+        <kbd>Analógico / setas</kbd><span>Direção</span>
+        <kbd>Start</kbd><span>Iniciar / reiniciar</span>
+      </div>
+      <p class="src"><span id="padInfo"></span> <button type="button" class="sec mini" id="padCfg" hidden>Configurar controle</button></p>
     </div>
     <div>
       <h2>Ranking</h2>
