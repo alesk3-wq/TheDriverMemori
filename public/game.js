@@ -323,10 +323,28 @@ function remapPress(id, i) {
     remap = null; padStatus('Controle configurado ✓');
   } else showRemap();
 }
+let padMsg = '', padMsgT = 0;
 function padStatus(extra) {
-  const gp = [...(navigator.getGamepads?.() || [])].find(g => g && g.connected);
-  $('padInfo').textContent = extra || (gp ? '🎮 Controle conectado' : 'Sem controle conectado');
-  $('padCfg').hidden = !gp;
+  if (extra) { padMsg = extra; padMsgT = 3; }
+  padDiag();
+}
+// Diagnóstico ao vivo no menu: mostra o controle detectado e o que está apertado
+function padDiag() {
+  if (remap) return;
+  const gps = [...(navigator.getGamepads?.() || [])].filter(g => g && g.connected);
+  $('padCfg').hidden = !gps.length;
+  if (padMsgT > 0) { $('padInfo').textContent = padMsg; return; }
+  if (!gps.length) {
+    $('padInfo').textContent = navigator.getGamepads
+      ? '🎮 Nenhum controle detectado. Com esta página em foco, aperte um botão do controle.'
+      : '🎮 Este navegador não suporta controle. Use Chrome, Edge ou Firefox.';
+    return;
+  }
+  $('padInfo').textContent = gps.map(gp => {
+    const on = gp.buttons.map((b, i) => b.pressed ? i : -1).filter(i => i >= 0);
+    const ax = gp.axes.slice(0, 2).map(v => v.toFixed(1)).join(' ');
+    return `🎮 ${gp.id.slice(0, 40)} · ${gp.mapping === 'standard' ? 'padrão' : 'genérico'} · botões: ${on.join(' ') || '—'} · eixos: ${ax}`;
+  }).join(' | ');
 }
 addEventListener('gamepadconnected', () => padStatus());
 addEventListener('gamepaddisconnected', () => { remap = null; padStatus(); });
@@ -594,7 +612,7 @@ function drawMini() {
 }
 
 // ---------- Loop ----------
-let last = performance.now(), acc = 0, menuT = 0;
+let last = performance.now(), acc = 0, menuT = 0, menuDiagT = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -606,6 +624,8 @@ function frame(now) {
   } else if (S.countT > -0.7) { S.countT -= dt; if (S.countT <= -0.7) $('count').textContent = ''; }
 
   pollInput();
+  if (padMsgT > 0) padMsgT -= dt;
+  if (mode === 'menu' && (menuDiagT -= dt) <= 0) { menuDiagT = 0.15; padDiag(); }
   acc += dt;
   while (acc >= 1 / 120) { step(1 / 120); acc -= 1 / 120; }
 
