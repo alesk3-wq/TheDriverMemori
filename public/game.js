@@ -5,16 +5,15 @@ import { top, submit, isOnline, ready } from './ranking.js';
 const HX = 60, HZ = 36;                 // meia largura/profundidade da garagem (m)
 const START = { x: -50, z: 0, h: 0 };
 const PILLAR_X = [-36, -18, 0, 18, 36], PILLAR_Z = [-14, 14], PH = 0.9;
-const CONES = [-30, -22, -14, -6, 2].map(x => ({ x, z: -25 }));
 const BOX = { x: 40, z: 25, hx: 6, hz: 3 };
 const CORNERS = [[52, 28], [52, -28], [-52, -28], [-52, 28]];
 const PARKED_X = [-40, -34, -28, -10, -4, 10, 16, 22];
 const LIMIT = 60;
 
 const TASKS = [
-  ['burnout', 'Burnout', 'parado'],
+  ['burnout', 'Burnout', 'arrancada'],
   ['freio', 'Curva no freio de mão', ''],
-  ['slalom', 'Slalom', '5 cones'],
+  ['slalom', 'Slalom', 'pilares ida e volta'],
   ['c180', 'Giro 180°', ''],
   ['c360', 'Giro 360°', ''],
   ['jturn', 'Ré + 180°', ''],
@@ -179,20 +178,11 @@ PARKED_X.forEach((x, i) => {
   }
 });
 
-// cones do slalom
-const coneMat = lam({ color: 0xff6a00 }), coneWhite = lam({ color: 0xf2f2f2 });
-for (const c of CONES) {
-  const g = new THREE.Group();
-  const m = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.9, 6), coneMat); m.position.y = 0.45; g.add(m);
-  const r = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.14, 6), coneWhite); r.position.y = 0.5; g.add(r);
-  const base = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.06, 0.7), coneMat); base.position.y = 0.03; g.add(base);
-  g.position.set(c.x, 0, c.z); scene.add(g); c.mesh = g; c.wob = 0;
-}
 // área de frenagem, linha de largada e marcas dos cantos
 plane(BOX.hx * 2, BOX.hz * 2, new THREE.MeshBasicMaterial({ map: hatchTex, transparent: true, opacity: 0.85 }), BOX.x, BOX.z, 0.03);
 plane(1, 6, new THREE.MeshBasicMaterial({ map: checkTex }), START.x + 3, START.z, 0.03);
 const cornerMarks = CORNERS.map(([x, z]) => {
-  const m = add(new THREE.RingGeometry(5.2, 6, 20), new THREE.MeshBasicMaterial({ color: 0x8a7a55, transparent: true, opacity: 0.7 }), x, 0.04, z);
+  const m = add(new THREE.RingGeometry(4.6, 6, 20), new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.85 }), x, 0.04, z);
   m.rotation.x = -Math.PI / 2; return m;
 });
 
@@ -359,11 +349,10 @@ function resetState() {
   S = {
     x: START.x, z: START.z, h: START.h, vx: 0, vz: 0, yaw: 0, steer: 0,
     hbWas: false, hbDir: 1, t: 0, countT: 3, done: {}, nDone: 0,
-    burn: 0, boost: 0, spin: false, ep: null, slalom: { n: 0 }, boxArmed: false, corners: new Set(),
+    spin: false, launch: null, ep: null, slalom: [{ n: 0, legs: 0 }, { n: 0, legs: 0 }], boxArmed: false, corners: new Set(),
     camH: START.h, cam: null, slide: 0, toastT: 0,
   };
-  for (const c of CONES) c.wob = 0;
-  cornerMarks.forEach(m => m.material.color.set(0x8a7a55));
+  cornerMarks.forEach(m => m.material.color.set(0xff7a1a));
 }
 resetState();
 
@@ -373,12 +362,14 @@ function buildList() {
 }
 buildList();
 
+function setNote(id, txt) { const el = $('t-' + id)?.querySelector('small'); if (el) el.textContent = txt; }
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); S.toastT = 1.4; }
 
 function complete(id) {
   if (S.done[id] || mode !== 'run') return;
   S.done[id] = true; S.nDone++;
   $('t-' + id).classList.add('ok');
+  setNote(id, TASKS.find(t => t[0] === id)[2]);
   toast(TASKS.find(t => t[0] === id)[1] + ' ✓');
   if (S.nDone === TASKS.length) finish(true);
 }
@@ -497,28 +488,23 @@ function step(dt) {
   const steerIn = k.steer;
   S.steer += (steerIn - S.steer) * Math.min(1, 10 * dt);
 
-  // Burnout: parado, segura o botão = roda patina e solta fumaça; ao soltar, arranca forte.
-  // Andando, o botão dá mais tração bruta e solta a traseira.
-  const burnHold = k.burn && !k.down;
-  const parked = burnHold && (S.burn > 0 || Math.abs(vF) < 2.5);
+  // Burnout: funciona como acelerador, mas com mais força na saída (patinando e soltando fumaça).
+  const burn = k.burn && !k.down;
+  const thr = burn ? 1 : k.up;
   S.spin = false;
-  if (parked) {
-    vF *= Math.exp(-5 * dt);
-    S.burn += dt; S.spin = true;
-    if (S.burn > 0.9) complete('burnout');
-  } else {
-    if (S.burn > 0.25 && !k.down) S.boost = 0.25 + Math.min(S.burn, 1.5) * 0.5;   // largada
-    S.burn = 0;
-    if (S.boost > 0) { S.boost -= dt; if (k.down) S.boost = 0; else { vF += 20 * dt; S.spin = true; } }
-    if (burnHold) { vF += vF < -0.5 ? 26 * dt : 24 * (1 - vF / 40) * dt; S.spin = true; }
-    else if (k.up) vF += (vF < -0.5 ? 22 : 16 * (1 - vF / 48)) * k.up * dt;
-    if (k.down) vF -= (vF > 0.5 ? 24 : 9) * k.down * dt;
-    if (!k.up && !k.down && !burnHold && !(S.boost > 0)) vF -= vF * 0.45 * dt + Math.sign(vF) * Math.min(Math.abs(vF), 1.2 * dt);
+  if (thr) {
+    if (vF < -0.5) vF += 22 * thr * dt;
+    else {
+      vF += 16 * (1 - vF / 48) * thr * dt;
+      if (burn && vF < 16) { vF += 12 * (1 - vF / 16) * dt; S.spin = vF < 12; }   // arrancada forte
+    }
   }
+  if (k.down) vF -= (vF > 0.5 ? 24 : 9) * k.down * dt;
+  if (!thr && !k.down) vF -= vF * 0.45 * dt + Math.sign(vF) * Math.min(Math.abs(vF), 1.2 * dt);
   vF = Math.max(vF, -16);
   if (k.hb) vF -= Math.sign(vF) * Math.min(Math.abs(vF), 6 * dt);
 
-  const grip = k.hb ? 1.2 : S.spin && !parked ? 2.4 : 7.5;
+  const grip = k.hb ? 1.2 : S.spin ? 3.2 : 7.5;
   vL *= Math.exp(-grip * dt);
 
   const speed = Math.hypot(S.vx, S.vz);
@@ -530,8 +516,7 @@ function step(dt) {
   } else {
     const sf = clamp(Math.abs(vF) / 7, 0, 1) * (1 - 0.35 * clamp(Math.abs(vF) / 45, 0, 1));
     target = S.steer * 2.3 * sf * dir;
-    if (parked) target = S.steer * 1.5;            // gira no próprio eixo com a traseira patinando
-    else if (S.spin) target *= 1.45;               // traseira sai mais
+    if (S.spin) target *= 1.35;                    // traseira sai mais
   }
   S.hbWas = !!k.hb;
   S.yaw += (target - S.yaw) * Math.min(1, (k.hb ? 5 : 8) * dt);
@@ -562,29 +547,45 @@ function step(dt) {
 
   if (speed * 3.6 >= 100) complete('speed');
 
+  // burnout: sair do quase parado segurando o botão, em linha reta, até 30 km/h
+  if (k.burn && !k.down) {
+    if (!S.launch && speed < 1.5) S.launch = { h: S.h };
+    if (S.launch && Math.abs(angDiff(S.h, S.launch.h)) > 0.6) S.launch = null;
+    if (S.launch && vFnow * 3.6 >= 30) complete('burnout');
+  } else S.launch = null;
+
   // frenagem: entra rápido na faixa e para dentro dela
   const inBox = Math.abs(S.x - BOX.x) < BOX.hx && Math.abs(S.z - BOX.z) < BOX.hz;
   if (inBox && speed * 3.6 > 50) S.boxArmed = true;
   if (!inBox) S.boxArmed = false;
   if (inBox && S.boxArmed && speed < 0.4) complete('brake');
 
-  // slalom: cruza a linha de cada cone, alternando os lados
-  const sl = S.slalom;
-  CONES.forEach((c, i) => {
-    if ((px - c.x) * (S.x - c.x) > 0 || px === S.x) return;
-    const dz = S.z - c.z;
-    if (Math.abs(dz) > 8) return;
-    if (Math.abs(dz) < 1.15) { c.wob = 1; sl.n = 0; if (!S.done.slalom) toast('Cone!'); return; }
-    const side = Math.sign(dz), d = Math.sign(S.x - px);
-    if (sl.n > 0 && i === sl.last + sl.dir && d === sl.dir && side !== sl.side) sl.n++;
-    else { sl.n = 1; sl.dir = d; }
-    sl.last = i; sl.side = side;
-    if (sl.n >= CONES.length) complete('slalom');
+  // slalom: costurar uma fileira de pilares de ponta a ponta, alternando os lados, e voltar
+  PILLAR_Z.forEach((pz, row) => {
+    const sl = S.slalom[row];
+    PILLAR_X.forEach((cx, i) => {
+      if ((px - cx) * (S.x - cx) > 0 || px === S.x) return;
+      const dz = S.z - pz;
+      if (Math.abs(dz) > 7.5) return;
+      const side = Math.sign(dz), d = Math.sign(S.x - px);
+      const turn = sl.legs > 0 && sl.n === 0 && d === -sl.lastDir && i === sl.last; // volta começa pelo último pilar
+      if (sl.n > 0 && i === sl.last + d && d === sl.dir && side !== sl.side) sl.n++;
+      else if (turn) { sl.n = 1; sl.dir = d; }
+      else { sl.n = (i === 0 && d > 0) || (i === PILLAR_X.length - 1 && d < 0) ? 1 : 0; sl.dir = d; sl.legs = 0; }
+      sl.last = i; sl.side = side;
+      if (sl.n >= PILLAR_X.length) {
+        sl.legs++; sl.n = 0; sl.lastDir = d;
+        if (sl.legs >= 2) complete('slalom'); else if (!S.done.slalom) { toast('Slalom: agora volta!'); setNote('slalom', 'agora a volta'); }
+      }
+    });
   });
 
   // volta: 4 cantos e de volta à largada
   CORNERS.forEach(([cx, cz], i) => {
-    if (Math.hypot(S.x - cx, S.z - cz) < 7 && !S.corners.has(i)) { S.corners.add(i); cornerMarks[i].material.color.set(0xffd400); }
+    if (Math.hypot(S.x - cx, S.z - cz) < 7 && !S.corners.has(i)) {
+      S.corners.add(i); cornerMarks[i].material.color.set(0x5fd35f);
+      if (!S.done.lap) { const n = S.corners.size; toast(n < 4 ? `Canto ${n}/4` : 'Volte à largada!'); setNote('lap', n < 4 ? `${n}/4 cantos` : 'à largada'); }
+    }
   });
   if (S.corners.size === 4 && Math.hypot(S.x - START.x, S.z - START.z) < 7) complete('lap');
 }
@@ -599,10 +600,8 @@ function drawMini() {
   for (const o of OBST) mini.fillRect(X(o.x - o.hx), Z(o.z - o.hz), o.hx * 2 * sx, o.hz * 2 * sz);
   mini.fillStyle = S.done.brake ? '#5a5040' : '#e8251a';
   mini.fillRect(X(BOX.x - BOX.hx), Z(BOX.z - BOX.hz), BOX.hx * 2 * sx, BOX.hz * 2 * sz);
-  mini.fillStyle = S.done.slalom ? '#5a5040' : '#ff8a00';
-  for (const c of CONES) mini.fillRect(X(c.x) - 1.5, Z(c.z) - 1.5, 3, 3);
   CORNERS.forEach(([x, z], i) => {
-    mini.strokeStyle = S.corners.has(i) ? '#ffd400' : '#8a7a55';
+    mini.strokeStyle = S.corners.has(i) ? '#5fd35f' : '#ff7a1a';
     mini.beginPath(); mini.arc(X(x), Z(z), 7 * sx, 0, 7); mini.stroke();
   });
   mini.fillStyle = '#eee'; mini.fillRect(X(START.x + 3) - 1, Z(-3), 2, 6 * sz);
@@ -660,14 +659,10 @@ function frame(now) {
     p.s.scale.set(sz, sz, 1);
     p.s.material.opacity = p.life * 0.55 * p.pow;
   }
-  for (const c of CONES) {
-    if (c.wob > 0) { c.wob = Math.max(0, c.wob - dt * 1.5); c.mesh.rotation.z = Math.sin(c.wob * 20) * c.wob * 0.5; }
-  }
-
   // som
   if (ac && engGain) {
     const vF = S.vx * fx + S.vz * fz, gear = Math.abs(vF) % 12;
-    const f = burning ? 150 + Math.random() * 10 : 48 + gear * 7 + Math.abs(vF) * 1.6 + (input.up && mode === 'run' ? 14 : 0);
+    const f = burning ? 110 + Math.abs(vF) * 4 + Math.random() * 10 : 48 + gear * 7 + Math.abs(vF) * 1.6 + (input.up && mode === 'run' ? 14 : 0);
     eng.frequency.setTargetAtTime(f, ac.currentTime, 0.05);
     scrGain.gain.setTargetAtTime(mode === 'run' ? clamp((burning ? 6 : S.slide - 2.5) / 6, 0, 0.6) : 0, ac.currentTime, 0.05);
     engGain.gain.setTargetAtTime(mode === 'menu' ? 0 : 0.5, ac.currentTime, 0.1);

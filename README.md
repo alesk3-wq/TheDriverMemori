@@ -21,9 +21,10 @@ firebase deploy           # sobe o site (Hosting) e as regras do Firestore
 Enquanto `firebaseConfig` for `null`, o ranking fica salvo só no navegador.
 
 ## Manobras
-Burnout (segurar Shift / ○ parado; ao soltar o carro arranca mais forte), curva no freio de mão, slalom pelos 5 cones alternando lados,
+Burnout (arrancar do parado em linha reta segurando Shift / ○ até 30 km/h), curva no freio de mão,
+slalom costurando uma fileira de pilares de ponta a ponta e voltando costurando,
 giro 180°, giro 360°, ré + 180° (J-turn), 100 km/h, frenagem (entrar a mais de 50 km/h
-na faixa vermelha e parar dentro dela) e volta (passar nos 4 cantos e voltar à largada).
+na faixa vermelha e parar dentro dela) e volta (passar nos 4 círculos laranja dos cantos, que ficam verdes, e voltar à largada).
 
 ## Controles
 Teclado: W/↑ acelera, S/↓ freia/ré, A D/← → direção, Espaço freio de mão, Shift burnout.
