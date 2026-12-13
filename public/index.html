@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Garagem 60</title>
+<meta name="claude:search" content="Jogo de direção 3D no navegador com visual retrô de console dos anos 90: o jogador tem 60 segundos para cumprir nove manobras num estacionamento subterrâneo, como burnout, 180, 360, slalom e frenagem. Ao terminar, o nome e o tempo entram num ranking. Desafio de habilidade ao volante, estilo teste de motorista arcade.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--amb:#ff9f1c;--haz:#ffd400;--red:#e8251a;--ink:#f3efe6;--dim:#a59c8c;--panel:rgba(14,12,10,.86)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#0b0a09;color:var(--ink);font:16px/1.45 "Chakra Petch",system-ui,sans-serif;overflow:hidden;user-select:none}
+canvas#view{position:fixed;inset:0;width:100vw;height:100vh;image-rendering:pixelated;display:block}
+.hud{position:fixed;pointer-events:none;text-shadow:0 2px 0 #000}
+#timer{top:14px;left:50%;transform:translateX(-50%);font-size:46px;font-weight:700;letter-spacing:.02em;font-variant-numeric:tabular-nums}
+#timer.warn{color:var(--red)}
+#list{top:14px;left:14px;margin:0;padding:12px 14px;list-style:none;background:var(--panel);border-left:4px solid var(--haz);font-size:15px;min-width:230px}
+#list li{display:flex;gap:10px;align-items:center;color:var(--dim);padding:2px 0}
+#list li::before{content:"";width:12px;height:12px;border:2px solid var(--dim);flex:none}
+#list li.ok{color:var(--haz)}
+#list li.ok::before{background:var(--haz);border-color:var(--haz)}
+#list small{color:var(--dim);font-size:13px;margin-left:auto}
+#speed{right:18px;bottom:14px;text-align:right;font-size:44px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+#speed span{display:block;font-size:14px;color:var(--dim)}
+#mini{left:14px;bottom:14px;background:var(--panel);border:2px solid #3a342c}
+#toast{top:38%;left:50%;transform:translateX(-50%);font-size:40px;font-weight:700;color:var(--haz);opacity:0;transition:opacity .25s;white-space:nowrap}
+#toast.on{opacity:1}
+#count{top:30%;left:50%;transform:translateX(-50%);font-size:120px;font-weight:700;color:var(--amb)}
+#hint{right:18px;top:16px;font-size:13px;color:var(--dim);text-align:right}
+.ov{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(180deg,rgba(8,7,6,.55),rgba(8,7,6,.9));padding:16px}
+.ov[hidden]{display:none}
+.card{width:min(860px,100%);display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px;background:var(--panel);border-top:6px solid var(--haz);padding:28px}
+h1{font-size:52px;line-height:1.05;margin:0 0 6px;color:var(--amb)}
+h2{font-size:22px;margin:0 0 10px}
+p{margin:0 0 14px;color:#d8d0c2}
+label{display:block;font-size:14px;color:var(--dim);margin-bottom:6px}
+input{width:100%;font:inherit;font-size:20px;padding:10px 12px;background:#1d1a16;color:var(--ink);border:2px solid #4a4237;outline:none}
+input:focus{border-color:var(--amb)}
+button{font:inherit;font-weight:700;font-size:20px;padding:12px 22px;min-height:48px;margin-top:14px;background:var(--amb);color:#140f08;border:0;cursor:pointer}
+button:focus-visible{outline:3px solid var(--haz);outline-offset:3px}
+button.sec{background:#2b261f;color:var(--ink)}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px;margin-top:18px;color:#d8d0c2}
+kbd{font:inherit;font-weight:700;background:#2b261f;padding:0 8px;border-bottom:2px solid #000;color:var(--ink);white-space:nowrap}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td{padding:5px 4px;border-bottom:1px solid #2e2922}
+td:first-child{color:var(--dim);width:2.2em}
+td:last-child{text-align:right;color:var(--haz)}
+tr.me td{background:#3a2a10}
+.src{font-size:13px;color:var(--dim);margin-top:8px}
+.big{font-size:64px;font-weight:700;line-height:1;margin:6px 0 12px}
+.fail{color:var(--red)}
+@media(max-width:700px){.card{grid-template-columns:1fr}h1{font-size:38px}}
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="hudwrap" hidden>
+  <div class="hud" id="timer">0,00</div>
+  <ul class="hud" id="list"></ul>
+  <div class="hud" id="speed">0<span>km/h</span></div>
+  <canvas class="hud" id="mini" width="200" height="124"></canvas>
+  <div class="hud" id="toast"></div>
+  <div class="hud" id="count"></div>
+  <div class="hud" id="hint"><kbd>R</kbd> reiniciar · <kbd>M</kbd> som · <kbd>Esc</kbd> menu</div>
+</div>
+
+<div class="ov" id="start">
+  <div class="card">
+    <div>
+      <h1>Garagem 60</h1>
+      <p>Nove manobras, um estacionamento vazio e 60 segundos no relógio. Faça tudo no menor tempo e entre pro ranking.</p>
+      <form id="form">
+        <label for="name">Seu nome</label>
+        <input id="name" maxlength="16" autocomplete="off" required placeholder="Piloto">
+        <button type="submit">Iniciar teste</button>
+      </form>
+      <div class="keys">
+        <kbd>W / ↑</kbd><span>Acelerar</span>
+        <kbd>S / ↓</kbd><span>Frear / ré</span>
+        <kbd>A D / ← →</kbd><span>Direção</span>
+        <kbd>Espaço</kbd><span>Freio de mão</span>
+        <kbd>W + S</kbd><span>Burnout (parado)</span>
+      </div>
+    </div>
+    <div>
+      <h2>Ranking</h2>
+      <table id="rank"><tbody></tbody></table>
+      <div class="src" id="src"></div>
+    </div>
+  </div>
+</div>
+
+<div class="ov" id="end" hidden>
+  <div class="card">
+    <div>
+      <h2 id="endTitle">Aprovado</h2>
+      <div class="big" id="endTime"></div>
+      <p id="endMsg"></p>
+      <button id="again">Tentar de novo (R)</button>
+      <button class="sec" id="menu">Menu</button>
+    </div>
+    <div>
+      <h2>Ranking</h2>
+      <table id="rank2"><tbody></tbody></table>
+      <div class="src" id="src2"></div>
+    </div>
+  </div>
+</div>
+
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+<script type="module" src="./game.js"></script>
+</body>
+</html>
