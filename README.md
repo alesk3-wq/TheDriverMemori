@@ -10,13 +10,12 @@ Abra http://localhost:8000
 
 ## Ligar o ranking online (Firebase)
 1. No console do Firebase, crie um projeto e adicione um **app web**.
-2. Copie o `firebaseConfig` para `public/firebase-config.js`.
+2. O `firebaseConfig` já está em `public/firebase-config.js` (projeto thedrivermemori).
 3. Em **Firestore Database**, crie o banco (modo produção).
 4. Instale a CLI e publique:
 ```
 npm i -g firebase-tools
 firebase login
-firebase use --add        # escolha o projeto
 firebase deploy           # sobe o site (Hosting) e as regras do Firestore
 ```
 Enquanto `firebaseConfig` for `null`, o ranking fica salvo só no navegador.
